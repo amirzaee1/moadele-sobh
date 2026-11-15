@@ -9,7 +9,7 @@
 const LEAD_API = '';
 const SOURCE = 'moadele-sobh';
 
-const PARTS = ['media/p1.mp4?v=1', 'media/p2.mp4?v=1', 'media/p3.mp4?v=1', 'media/p4.mp4?v=1', 'media/p5.mp4?v=1'];
+const PARTS = ['media/p1.mp4?v=2', 'media/p2.mp4?v=2', 'media/p3.mp4?v=2', 'media/p4.mp4?v=2', 'media/p5.mp4?v=2'];
 // the question shown after each part (the last part leads to the invitation)
 const AFTER = ['q1', 'q2', 'q3', 'q4', 'cta'];
 const Q1 = ['بله، توی فکرم موند', 'فقط یه حس عجیب بود'];

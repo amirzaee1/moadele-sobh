@@ -6,7 +6,7 @@
 // ---- where the form goes (set before publishing) ----
 // LEAD_API: an endpoint that accepts POST JSON { id, name, mobile, consent, website, summaries, source }.
 // Empty = the form shows a polite "not open yet" message instead of sending anything.
-const LEAD_API = '';
+const LEAD_API = 'https://nexa-net.app/external-leads/moadele-sobh';
 const SOURCE = 'moadele-sobh';
 
 const PARTS = ['media/p1.mp4?v=2', 'media/p2.mp4?v=2', 'media/p3.mp4?v=2', 'media/p4.mp4?v=2', 'media/p5.mp4?v=2'];
@@ -21,7 +21,7 @@ const $ = (s) => document.querySelector(s);
 const vids = [$('#vA'), $('#vB')];
 const stage = $('#stage'), shade = $('#shade'), mini = $('#mini');
 const loading = $('#loading'), pausedHint = $('#paused'), muteBtn = $('#mute');
-let phase = 'intro', part = 0, cur = 0, muted = false, busy = false, consent = false;
+let phase = 'intro', part = 0, cur = 0, muted = false, busy = false, consent = true;
 const ans = { q1: -1, months: 3, q3: -1, q4: -1, time: -1 };
 let requestId = '', requestPayload = '', reference = '';
 
@@ -107,11 +107,10 @@ function render() {
       <label for="mobile">شماره موبایل</label>
       <input id="mobile" name="mobile" type="tel" inputmode="tel" autocomplete="tel" maxlength="18" required placeholder="0912 345 6789">
       <div class="trap" aria-hidden="true"><input id="website" tabindex="-1" autocomplete="off"></div>
-      <label class="consent"><input id="consent" type="checkbox" ${consent ? 'checked' : ''}><span>موافقم از نام و شماره‌ام فقط برای هماهنگی همین گفت‌وگو استفاده شود.</span></label>
+      <p class="consent"><span>با زدن دکمه‌ی ثبت: موافقم از نام و شماره‌ام فقط برای هماهنگی همین گفت‌وگو استفاده شود.</span></p>
       <div class="err" id="err" role="alert"></div>
       <button class="primary" id="submit" type="submit" ${consent ? '' : 'disabled'}>ثبت درخواست گفت‌وگو</button>
       <span class="note">ثبت درخواست، تعهد به خرید یا همکاری نیست.</span></form>`;
-    $('#consent').onchange = (e) => { consent = e.target.checked; $('#submit').disabled = !consent; };
     $('#back').onclick = () => { phase = 'cta'; render(); };
     $('#lead').onsubmit = submitForm;
     ['#name', '#mobile'].forEach((q) => $(q).addEventListener('focus', (e) => setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 300)));
@@ -239,17 +238,19 @@ async function submitForm(e) {
   if (ans.q1 >= 0) summaries.push({ title: 'به عدد صبح‌ها فکر کرد؟', priority: Q1[ans.q1] });
   if (ans.q3 >= 0) summaries.push({ title: 'روزی یه ساعت؟', priority: Q3[ans.q3] });
   if (ans.q4 >= 0) summaries.push({ title: 'بلندترین صدا', priority: Q4[ans.q4] });
+  summaries.push(...trailSummaries());
   const payload = JSON.stringify({ name, mobile, consent: true, summaries });
   if (payload !== requestPayload) { requestId = makeRequestId(); requestPayload = payload; }
   const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 15000);
   try {
-    const ref = (new URLSearchParams(location.search).get('ref') || '').trim().slice(0, 80);
+    let ref = (new URLSearchParams(location.search).get('ref') || '').trim();
+    if (ref.length > 64) ref = '';   // the server refuses longer codes; send the answers without one
     const res = await fetch(LEAD_API, {
       method: 'POST', mode: 'cors', credentials: 'omit', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
       body: JSON.stringify({ id: requestId, name, mobile, consent: true, website: $('#website').value, summaries, source: SOURCE, ...(ref ? { referralCode: ref } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(data.error || 'ثبت انجام نشد؛ دوباره تلاش کن.');
+    if (!res.ok || !data.ok) throw new Error(({ invalid: 'نام و شماره موبایل رو یه بار دیگه بررسی کن.', consent_required: 'برای ثبت، تیک موافقت رو بزن.', rate_limited: 'چند بار پشت‌سرهم تلاش شد؛ چند دقیقه دیگه دوباره امتحان کن.' })[data.error] || 'ثبت انجام نشد؛ دوباره تلاش کن.');
     reference = String(data.reference || requestId.slice(0, 8));
     phase = 'success'; render(); buzz([60, 80, 60]);
   } catch (x) {
@@ -260,3 +261,30 @@ async function submitForm(e) {
 
 render();
 load(vids[0], 0);
+
+// T203: every button the visitor taps before the form (labels only, never typed text) goes to NEXA with the answers
+const TRAIL = [];
+document.addEventListener('click', (e) => {
+  const el = e.target && e.target.closest ? e.target.closest('button, a, [role="button"]') : null;
+  if (!el || el.closest('form')) return;
+  const t0 = (el.getAttribute('aria-label') || el.textContent || '').normalize('NFKC').replace(/[<>\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); const t = [...t0].slice(0, 30).join('');
+  if (!t) return;
+  const last = TRAIL[TRAIL.length - 1];
+  if (last && last.t === t) last.n += 1; else TRAIL.push({ t, n: 1 });
+}, true);
+let trailSnap = null;
+// up to 4 summaries of ≤160 characters; taken once, so a retry sends the same body
+function trailSummaries() {
+  if (trailSnap) return trailSnap;
+  const parts = []; let cur = '';
+  for (const x of TRAIL) {
+    const w = x.n > 1 ? x.t + ' ×' + x.n : x.t;
+    const next = cur ? cur + '، ' + w : w;
+    if ([...next].length <= 160) { cur = next; continue; }
+    parts.push(cur); cur = w;
+    if (parts.length === 4) { cur = ''; break; }
+  }
+  if (cur) parts.push(cur);
+  trailSnap = parts.map((p, i) => ({ title: 'کلیک‌ها ' + '۱۲۳۴'[i], priority: p }));
+  return trailSnap;
+}
